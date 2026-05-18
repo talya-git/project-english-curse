@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  direction: rtl;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.chat-bubble-user {
+  @apply bg-blue-500 text-white rounded-2xl rounded-br-sm px-4 py-2 max-w-[80%] ml-auto;
+}
+
+.chat-bubble-agent {
+  @apply bg-gray-200 text-gray-800 rounded-2xl rounded-bl-sm px-4 py-2 max-w-[80%] mr-auto;
+}
