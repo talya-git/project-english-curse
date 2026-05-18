@@ -34,10 +34,11 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
   const { message, agentId, history } = req.body
-  const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY
+  const groqKey = process.env.GROQ_API_KEY
+  const geminiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY
 
-  if (!apiKey || apiKey === 'placeholder') {
-    return res.status(500).json({ reply: 'חסר מפתח API. הכניסי מפתח Gemini אמיתי בקובץ .env.local' })
+  if (!groqKey && (!geminiKey || geminiKey === 'placeholder')) {
+    return res.status(500).json({ reply: 'חסר מפתח API. הכניסי GROQ_API_KEY או NEXT_PUBLIC_GEMINI_API_KEY בקובץ .env.local' })
   }
 
   const systemPrompt = agentPrompts[agentId] || agentPrompts['miri']
@@ -67,28 +68,54 @@ Student says: ${message}`
   ]
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`
-    
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        generationConfig: { maxOutputTokens: 500 }
+    let reply = ''
+
+    if (groqKey) {
+      // Use Groq (free, fast)
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${groqKey}`
+        },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          messages: [
+            { role: 'system', content: contextMessage.split('Student says:')[0] },
+            ...chatHistory.map(h => ({ role: h.role === 'model' ? 'assistant' : 'user', content: h.parts[0].text })),
+            { role: 'user', content: message }
+          ],
+          max_tokens: 500
+        })
       })
-    })
-
-    const data = await response.json()
-
-    if (data.error) {
-      console.error('Gemini API error:', data.error.message)
-      return res.status(500).json({ reply: `שגיאה מ-Gemini: ${data.error.message}` })
+      const data = await response.json()
+      if (data.error) {
+        return res.status(500).json({ reply: `שגיאה: ${data.error.message}` })
+      }
+      reply = data.choices?.[0]?.message?.content || 'לא הצלחתי לקבל תשובה.'
+    } else if (geminiKey && geminiKey !== 'placeholder') {
+      // Fallback to Gemini
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents,
+          generationConfig: { maxOutputTokens: 500 }
+        })
+      })
+      const data = await response.json()
+      if (data.error) {
+        return res.status(500).json({ reply: `שגיאה מ-Gemini: ${data.error.message}` })
+      }
+      reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'לא הצלחתי לקבל תשובה.'
+    } else {
+      return res.status(500).json({ reply: 'חסר מפתח API. הכניסי GROQ_API_KEY או NEXT_PUBLIC_GEMINI_API_KEY בקובץ .env.local' })
     }
 
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || 'לא הצלחתי לקבל תשובה. נסה שוב.'
     res.status(200).json({ reply })
   } catch (error) {
-    console.error('Fetch error:', error.message || error)
+    console.error('API error:', error.message || error)
     res.status(500).json({ reply: `שגיאת חיבור: ${error.message}` })
   }
 }
